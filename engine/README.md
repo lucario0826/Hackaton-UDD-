@@ -10,7 +10,7 @@ decisión propio (`src/aduana/motor/`). Diseño: `../docs/STACK-2.md`. Especific
 ```bash
 cd engine
 uv sync
-uv run pytest                      # 23 pruebas: las 3 jugadas, seguridad y 13 ataques
+uv run pytest                      # las 3 jugadas, garantías de seguridad y pruebas de ataque
 uv run python scripts/demo_events.py   # respaldo de la demo sin IA
 ADUANA_OFFLINE=1 uv run aduana     # servidor en http://127.0.0.1:8000
 ```
@@ -36,7 +36,7 @@ Cada agente **solo ve** las tools que su política le permite. Más: `aduana_who
 Prueba por script: `uv run python scripts/mcp_smoke.py http://127.0.0.1:8000/mcp aduana_fintech_01`.
 
 ## Pipeline (`src/aduana/core.py`)
-token → revocado? → **motor v2** (acción declarada → tamaño → schema estricto → reglas de `policies/policy.yaml`:
+token → revocado? → **motor v2** (tamaño → normalización → acción declarada → schema estricto → reglas de `policies/policy.yaml`:
 default-deny, gana lo más restrictivo, lo desconocido falla cerrado) → aprobación humana (pausa real, atada a la acción,
 ejecución única) → **caché**/presupuesto atómico → conector (llave de la bóveda) → **filtro anti-injection** → caja negra.
 
@@ -47,16 +47,25 @@ ejecución única) → **caché**/presupuesto atómico → conector (llave de la
 | `app.py` | FastAPI: `/v1/execute`, `/v1/admin/*` (panel, SSE en `/v1/admin/stream`) |
 | `core.py` | Pipeline y aprobaciones |
 | `motor/` | Motor v2: `policy.py` (reglas), `engine.py` (decisión y guards), `journal.py` (cadena de evidencia) |
-| `policies/policy.yaml` | Permisos y límites por agente y tool |
+| `policies/policy.yaml` | Permisos y límites por agente y tool (perfil por defecto: banca) |
+| `policies/packs/<perfil>/` | Perfiles de cliente: `agents.yaml` + `policy.yaml` + `connectors.yaml` + `plays.yaml` (`ADUANA_PACK=soporte`, `datos`, `devops`, `comunicaciones`) |
 | `registry.py`, `policies/agents.yaml` | Agentes, tokens (hash), presupuesto |
-| `vault.py`, `connectors/` | Llaves de terceros y proxies (Croma, web, pagos simulados) |
+| `auth.py`, `policies/users.yaml` | Operadores del panel: correo + TOTP, roles viewer/approver/admin, step-up al aprobar |
+| `dlp.py` | Detecta y redacta secretos (llaves, JWT, URIs, tarjetas) en argumentos, salidas y auditoría |
+| `panel/` | Panel React (`npm run dev`); `scripts/demo_up.sh` levanta todo |
+| `vault.py`, `connectors/` | Llaves de terceros y conectores: Croma real (definiciones congeladas en `catalog/croma.lock.json`), web, pagos simulados y los declarados en `connectors.yaml` (`simulated`, `mcp_proxy`, `http`) |
 | `injection_filter.py` | Heurísticas anti-injection (regex; no es infalible) |
 | `store.py` | SQLite: eventos, caché, presupuesto, aprobaciones |
 | `schemas.py` | **Contrato del evento** que consume el panel |
 
 ## Para iterar
+- Capa 2 (hook de Claude Code para `Bash`, `Write`, `Edit`, `WebFetch`): `hooks/aduana_pretooluse.py` y `hooks/settings.example.json`; instalación en `../docs/INTEGRACION_CLIENTE.md`.
 - Reglas nuevas: `policies/policy.yaml`. Se valida al arrancar: si tiene un error, el servidor no inicia.
-- Verificar la caja negra: `GET /v1/admin/integrity` (header `X-Admin-Token`).
-- `/v1/admin/*` exige siempre `X-Admin-Token`. Si no defines `ADUANA_ADMIN_TOKEN`, se genera uno y se muestra en la consola.
-- Pendientes conocidos: confirmar los endpoints de Croma; panel React; firma Ed25519 de la cadena; el filtro
-  anti-injection es por patrones.
+- Verificar la caja negra: `GET /v1/admin/integrity` (header `X-Admin-Token`), o sin servidor:
+  `uv run aduana-verify data/audit.log --pubkey <public_key de /v1/admin/integrity>`.
+- La cadena va firmada con `data/aduana_ed25519` (se crea sola). Si borras esa llave o traes un `audit.log` de otra
+  instalación, el servidor no arranca: mueve el `audit.log` viejo a otro lugar para empezar una cadena nueva.
+- `/v1/admin/*` exige sesión de operador (correo + TOTP) o, para scripts, `X-Admin-Token`. Si no defines `ADUANA_ADMIN_TOKEN`, se genera uno y se muestra en la consola.
+- Las aprobaciones vencen (`ADUANA_APPROVAL_TTL`, 600 s por defecto) y quedan atadas al hash de la policy: no la edites con aprobaciones pendientes.
+- Pendientes conocidos: confirmar los endpoints de Croma; panel React; anclar el último hash de la cadena fuera
+  del servidor; el filtro anti-injection es por patrones.

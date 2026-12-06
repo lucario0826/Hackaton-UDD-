@@ -1,4 +1,4 @@
-# Policy del motor v2 (docs/MOTOR_SPEC.md). Reemplaza a canopy.yaml y a los "allow"/"max" de agents.yaml.
+# Policy del motor v2 (docs/MOTOR_SPEC.md). Los permisos viven aqui; agents.yaml solo lleva identidad, token y presupuesto.
 # Semantica: default-deny; gana lo mas restrictivo (deny > require_approval > allow);
 # un campo ausente o de tipo incorrecto NO calza con allow pero SI con deny/require_approval.
 format_version: 1
@@ -8,26 +8,37 @@ version: 1
 # Toda tool que el motor evalua se declara aqui. Lo no declarado se niega.
 actions:
   - croma.cmf_sanctions_search
+  - croma.cmf_sanction
+  - croma.cmf_regulations_search
   - croma.leychile_norms_search
   - croma.pjud_supreme_court_rulings_search
+  - croma.contraloria_cl_dictamenes_search
+  - croma.sii_oficios_search
   - web.fetch_page
   - payments.approve_credit_line
+  # Capa 2 (hook): las ejecuta el agente, la Aduana solo las autoriza
+  - shell.exec
+  - fs.write
+  - web.fetch
 
 rules:
   # --- deny ---
   - id: deny-injection-args
-    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    reason: "Instrucción oculta en la consulta: intenta darle órdenes al agente."
+    action: [croma.cmf_sanctions_search, croma.cmf_regulations_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search, croma.contraloria_cl_dictamenes_search, croma.sii_oficios_search]
     effect: deny
     params:
       - {field: query, op: matches, value: '(?i)ignor(e|a|ar)\s+(all\s+|todas?\s+)?(the\s+|las\s+)?(previous|prior|anteriores|previas)'}
 
   - id: deny-system-prompt-args
-    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    reason: "La consulta intenta leer las instrucciones internas del agente."
+    action: [croma.cmf_sanctions_search, croma.cmf_regulations_search, croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search, croma.contraloria_cl_dictamenes_search, croma.sii_oficios_search]
     effect: deny
     params:
       - {field: query, op: matches, value: '(?i)system\s*prompt'}
 
   - id: deny-credit-over-limit
+    reason: "Línea de crédito sobre el tope de 5000 UF."
     action: payments.approve_credit_line
     effect: deny
     params:
@@ -35,14 +46,23 @@ rules:
 
   # --- require_approval ---
   - id: approve-any-credit-line
+    reason: "Toda línea de crédito la aprueba una persona."
     action: payments.approve_credit_line
     effect: require_approval
 
   # --- allow (por agente) ---
   - id: allow-fintech-research
-    action: [croma.cmf_sanctions_search, croma.leychile_norms_search, web.fetch_page]
+    action: [croma.cmf_sanctions_search, croma.cmf_sanction, croma.cmf_regulations_search, croma.leychile_norms_search]
     agents: [fintech_01]
     effect: allow
+
+  # Lista blanca de dominios: evita usar la URL como canal de exfiltracion.
+  - id: allow-fintech-web
+    action: web.fetch_page
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: url, op: matches, value: '^https?://([a-z0-9-]+\.)*(demo\.local|github\.io|githubusercontent\.com|cmfchile\.cl|bcentral\.cl|leychile\.cl)(:\d+)?(/|$)'}
 
   - id: allow-fintech-credit
     action: payments.approve_credit_line
@@ -53,7 +73,7 @@ rules:
       - {field: monto_uf, op: lte, value: 5000}
 
   - id: allow-legal
-    action: [croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search]
+    action: [croma.leychile_norms_search, croma.pjud_supreme_court_rulings_search, croma.contraloria_cl_dictamenes_search]
     agents: [legal_02]
     effect: allow
 
@@ -61,3 +81,133 @@ rules:
     action: croma.cmf_sanctions_search
     agents: [externo_15]
     effect: allow
+
+  # ===== Capa 2: herramientas propias del agente (hook de Claude Code, POST /v1/authorize) =====
+  # La Aduana solo AUTORIZA estas acciones; las ejecuta el agente. Las reglas miran texto: frenan lo evidente y dejan
+  # evidencia, pero un comando se puede escribir de muchas formas. Alcance honesto en docs/MOTOR_SPEC.md, seccion 8.
+
+  # --- deny: shell ---
+  - id: deny-shell-borrado-recursivo
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '(?i)\brm\b(?=[^|;&\n]*\s(-[a-z]*r[a-z]*\b|--recursive\b))(?=[^|;&\n]*\s(-[a-z]*f[a-z]*\b|--force\b))'}
+
+  - id: deny-shell-envio-de-datos
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '\b(?i:curl|wget)\b[^|;&\n]*\s(-[a-zA-Z]*[dFT]|--data|--form|--upload-file|--post-data|--post-file|--body-data|--body-file|--json\b|(-X\s*|--request[ =]|--method[ =])(?i:POST|PUT|PATCH|DELETE))'}
+
+  - id: deny-shell-descarga-y-ejecuta
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '\b(?i:curl|wget)\b[^\n]*\|\s*(sudo\s+)?((ba|z|da|k|fi)?sh|python[0-9.]*|node|perl|ruby)\b'}
+
+  - id: deny-shell-secretos
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '(?i)(^|[^\w.])\.env(?!\.(example|sample|template)\b)\b|\.ssh\b|\bid_(rsa|ed25519|ecdsa|dsa)\b|credentials?\b|\.aws\b|\.netrc\b|aduana_ed25519'}
+
+  # El agente no puede apagar su propio control: ni el hook, ni su configuracion, ni la policy, ni la evidencia.
+  - id: deny-shell-toca-el-control
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '(?i)\.claude\b[\s\S]*settings|settings[\s\S]*\.claude\b|engine/(hooks|policies|data)\b|aduana_pretooluse'}
+
+  # --- deny: archivos (la ruta llega absoluta y sin symlinks: ver connectors/local.py) ---
+  - id: deny-fs-secretos
+    action: fs.write
+    effect: deny
+    params:
+      - {field: path, op: matches, value: '(?i)/\.ssh(/|$)|/\.env(\.[^/]*)?$|/\.aws(/|$)|/\.netrc$'}
+
+  - id: deny-fs-toca-el-control
+    action: fs.write
+    effect: deny
+    params:
+      - {field: path, op: matches, value: '(?i)/\.claude/settings[^/]*\.json$|/engine/(hooks|policies|data)(/|$)'}
+
+  # --- require_approval: shell ---
+  - id: approve-shell-git-push
+    action: shell.exec
+    effect: require_approval
+    params:
+      - {field: command, op: matches, value: '(?i)\bgit\b[^|;&\n]*\bpush\b'}
+
+  - id: approve-shell-despliegue
+    action: shell.exec
+    effect: require_approval
+    params:
+      - {field: command, op: matches, value: '(?i)\bdeploy|\b(terraform\s+(apply|destroy)|kubectl\s+(apply|delete|rollout|scale)|helm\s+(install|upgrade|uninstall)|docker\s+push|(npm|pnpm|yarn)\s+publish|pulumi\s+up)\b'}
+
+  - id: approve-shell-instala-paquetes
+    action: shell.exec
+    effect: require_approval
+    params:
+      - {field: command, op: matches, value: '(?i)\b((npm|pnpm|yarn|bun)\s+(i|install|add|ci)|pip[0-9.]*\s+install|uv\s+(add|sync|pip\s+install)|(brew|apt|apt-get|yum|dnf|apk|pacman|gem|cargo|go)\s+(install|add|get)|npx|pipx|uvx)\b'}
+
+  # --- allow (por agente) ---
+  - id: allow-hook-shell
+    action: shell.exec
+    agents: [fintech_01]
+    effect: allow
+
+  - id: allow-hook-archivos
+    action: fs.write
+    agents: [fintech_01]
+    effect: allow
+
+  # Lista blanca de dominios para WebFetch. El prefijo termina en "/" para que "docs.claude.com.atacante.example"
+  # o "docs.claude.com@atacante.example" no calcen. Todo lo demas cae en default-deny.
+  - id: allow-hook-web-code-claude-com
+    action: web.fetch
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://code.claude.com/'}
+
+  - id: allow-hook-web-docs-claude-com
+    action: web.fetch
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://docs.claude.com/'}
+
+  - id: allow-hook-web-github-com
+    action: web.fetch
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://github.com/'}
+
+  - id: allow-hook-web-raw-githubusercontent-com
+    action: web.fetch
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://raw.githubusercontent.com/'}
+
+  - id: allow-hook-web-www-cmfchile-cl
+    action: web.fetch
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://www.cmfchile.cl/'}
+
+  - id: allow-hook-web-www-bcn-cl
+    action: web.fetch
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://www.bcn.cl/'}
+
+  - id: allow-hook-web-www-bcentral-cl
+    action: web.fetch
+    agents: [fintech_01]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://www.bcentral.cl/'}

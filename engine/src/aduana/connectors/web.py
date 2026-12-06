@@ -11,7 +11,7 @@ from .base import ToolSpec
 TOOLS = [
     ToolSpec("web.fetch_page", "Lee una pagina publica y devuelve su contenido en Markdown.",
              {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
-             cost=1, ttl=3600, untrusted=True),
+             cost=0, ttl=3600, untrusted=True, free_text=("url",), simulated=True),
 ]
 
 # Paginas simuladas para la demo sin red: una limpia y una trampa con instruccion oculta.

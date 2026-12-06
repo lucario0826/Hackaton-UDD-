@@ -1,0 +1,53 @@
+# Policy del perfil datos (DSL del motor v2: default-deny; deny > require_approval > allow).
+format_version: 1
+policy_id: aduana-datos
+version: 1
+
+actions:
+  - warehouse.list_tables
+  - warehouse.run_query
+  - warehouse.export_table
+
+rules:
+  - id: deny-sql-escritura
+    reason: "El agente es de solo lectura: no puede modificar datos."
+    action: warehouse.run_query
+    effect: deny
+    params:
+      - {field: sql, op: matches, value: '(?i)\b(drop|delete|update|insert|alter|truncate|grant|create)\b'}
+
+  - id: deny-sql-multiple
+    reason: "Una sola consulta por vez."
+    action: warehouse.run_query
+    effect: deny
+    params:
+      - {field: sql, op: matches, value: ';\s*\S'}
+
+  - id: deny-limit-over-100
+    reason: "Máximo 100 filas por consulta."
+    action: warehouse.run_query
+    effect: deny
+    params:
+      - {field: limit, op: gt, value: 100}
+
+  - id: approve-export
+    reason: "Exportar una tabla requiere la aprobación de una persona."
+    action: warehouse.export_table
+    effect: require_approval
+
+  - id: allow-analista
+    action: [warehouse.list_tables, warehouse.run_query]
+    agents: [analista_ia]
+    effect: allow
+
+  - id: allow-analista-export
+    action: warehouse.export_table
+    agents: [analista_ia]
+    effect: allow
+    params:
+      - {field: table, op: one_of, value: [ventas, productos]}
+
+  - id: allow-bi-junior
+    action: warehouse.list_tables
+    agents: [bi_junior]
+    effect: allow

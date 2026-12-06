@@ -1,0 +1,24 @@
+# Perfil "datos": agente de analitica sobre un warehouse SQL (simulado).
+connectors:
+  - name: warehouse
+    type: simulated
+    tools:
+      - name: list_tables
+        description: Tablas disponibles.
+        schema: {type: object, properties: {}}
+        ttl: 600
+        response: {tables: [ventas, clientes, productos]}
+      - name: run_query
+        description: Ejecuta una consulta SQL de solo lectura. `limit` es obligatorio.
+        schema: {type: object, properties: {sql: {type: string}, limit: {type: integer}}, required: [sql, limit]}
+        cost: 2
+        ttl: 600
+        free_text: [sql]
+        response: {columns: [region, total_clp], rows: [[Norte, 1200000], [Sur, 980000]], row_count: 2}
+      - name: drop_table
+        description: Elimina una tabla. Ningun agente tiene permiso.
+        schema: {type: object, properties: {table: {type: string}}, required: [table]}
+      - name: export_table
+        description: Exporta una tabla completa a un archivo.
+        schema: {type: object, properties: {table: {type: string}}, required: [table]}
+        response: {status: EXPORTADO, table: "{{table}}", file: "export.csv"}

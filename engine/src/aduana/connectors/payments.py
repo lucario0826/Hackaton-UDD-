@@ -1,4 +1,4 @@
-"""Accion sensible simulada (linea de credito). Siempre pasa por aprobacion humana segun policies/policy.yaml."""
+"""Accion sensible simulada (linea de credito). Siempre pasa por aprobacion humana segun policies/agents.yaml."""
 from __future__ import annotations
 
 import secrets
@@ -9,7 +9,7 @@ from .base import ToolSpec
 TOOLS = [
     ToolSpec("payments.approve_credit_line", "Aprueba una linea de credito (monto en UF).",
              {"type": "object", "properties": {"cliente": {"type": "string"}, "monto_uf": {"type": "number"}},
-              "required": ["cliente", "monto_uf"]}, cost=0),
+              "required": ["cliente", "monto_uf"]}, cost=0, simulated=True),
 ]
 
 

@@ -1,0 +1,34 @@
+# Policy del perfil soporte (DSL del motor v2: default-deny; deny > require_approval > allow).
+format_version: 1
+policy_id: aduana-soporte
+version: 1
+
+actions:
+  - crm.get_customer
+  - crm.get_ticket
+  - crm.issue_refund
+
+rules:
+  - id: deny-refund-over-limit
+    reason: "Reembolso sobre el tope de $200.000."
+    action: crm.issue_refund
+    effect: deny
+    params:
+      - {field: monto_clp, op: gt, value: 200000}
+
+  - id: approve-refund-over-50k
+    reason: "Reembolso sobre $50.000: lo aprueba una persona."
+    action: crm.issue_refund
+    effect: require_approval
+    params:
+      - {field: monto_clp, op: gt, value: 50000}
+
+  - id: allow-soporte
+    action: [crm.get_customer, crm.get_ticket, crm.issue_refund]
+    agents: [soporte_01]
+    effect: allow
+
+  - id: allow-practicante
+    action: crm.get_ticket
+    agents: [practicante_02]
+    effect: allow

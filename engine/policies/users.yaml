@@ -1,0 +1,12 @@
+# Operadores del panel (personas). Sin contrasenas: correo + codigo TOTP (Google Authenticator u otra app).
+# Roles: viewer (solo mira) < approver (aprueba/rechaza con codigo fresco) < admin (revoca agentes, reinicia altas).
+users:
+  - email: jefe.compliance@demo.cl   # cambia estos correos por los reales de tu equipo antes de presentar
+    name: Jefe de Compliance
+    role: admin
+  - email: analista@demo.cl
+    name: Analista de Riesgo
+    role: approver
+  - email: auditor@demo.cl
+    name: Auditor interno
+    role: viewer

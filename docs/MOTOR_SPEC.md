@@ -34,21 +34,38 @@ Reproducido contra el motor actual (ver `test_ataques.py`):
 - **I3. Falla cerrado ante lo desconocido.** Un campo ausente o con tipo incompatible es *desconocido*:
   no calza con reglas `allow`, **sí** calza con reglas `deny` y `require_approval` (semántica v2 de PRÆTORE).
 - **I4. Sin truncar.** Los argumentos se evalúan completos. Si su JSON canónico supera `MAX_ARGS_BYTES` (8.192),
-  la decisión es `DENY` con `rule_id = "guard:oversize"`.
-- **I5. Normalización antes de evaluar.** Todo string pasa por NFKC y se eliminan caracteres de formato
-  (categoría Unicode `Cf`: zero-width, BOM). Las reglas se evalúan sobre el valor normalizado.
+  la decisión es `DENY` con `rule_id = "guard:oversize"`. El tamaño se mide dos veces: sobre lo recibido (el relleno
+  invisible desaparece al normalizar, pero ya ocupó memoria y disco) y sobre lo normalizado (NFKC también expande).
+  Antes del motor, la capa HTTP rechaza con 413 todo cuerpo de más de 64 KB, y el nombre de la tool se acota a 128
+  caracteres imprimibles antes de escribirse en la cadena.
+- **I5. Normalización antes de evaluar.** Todo string, llaves incluidas, pasa por NFKC y se eliminan caracteres de
+  formato (categoría Unicode `Cf`: zero-width, BOM), hasta el punto fijo, de modo que normalizar es idempotente.
+  Si dos llaves distintas quedan iguales al normalizar, la decisión es `DENY` con `rule_id = "guard:schema"`.
+- **I5b. Lo evaluado es lo ejecutado.** `Decision.args` (tipo `NormalizedArgs`) es la única versión de los argumentos
+  que el pipeline entrega al conector, guarda en la aprobación, usa como llave de caché y muestra en el panel.
+  Lo recibido no sale del motor. Cuando los argumentos se niegan por tamaño o por ambigüedad, se guarda un marcador
+  con su `raw_sha256` en lugar del contenido.
 - **I6. Schema estricto.** Los argumentos se validan contra el `schema` del `ToolSpec`: tipos, campos requeridos
   y `additionalProperties: false` por defecto. Si no valida → `DENY` con `rule_id = "guard:schema"`.
+  El validador solo entiende objetos planos con campos `string`, `number`, `integer` o `boolean`; un `ToolSpec`
+  con otra cosa impide arrancar el servidor.
 - **I7. Acciones declaradas.** Toda tool que el motor evalúa debe estar en `actions` de la policy.
   Si no → `DENY` con `rule_id = "guard:unclassified"`.
-- **I8. Aprobación atada a la acción.** La aprobación guarda `action_digest`. Al decidir se recalcula;
-  si no coincide, no se ejecuta.
+- **I8. Aprobación atada a la acción.** Al pedir una aprobación, su `action_digest` queda en la entrada
+  `approval_requested` de la cadena firmada. Al decidir se recalcula sobre los argumentos guardados y se compara
+  contra la cadena, no contra la fila de la base de datos; si no coincide o la aprobación nunca pasó por la cadena,
+  no se ejecuta. Alcance: resiste a quien puede escribir en SQLite. No resiste a quien además tiene la llave de
+  firma, porque puede fabricar una cadena válida.
 - **I9. Ejecución única.** Una aprobación pasa de `pendiente` a `ejecutando` con un `UPDATE … WHERE estado='pendiente'`;
   solo quien obtiene `rowcount == 1` ejecuta.
 - **I10. Presupuesto atómico.** Los créditos se reservan antes de llamar al conector con un solo `UPDATE` condicional,
-  y se devuelven si el conector falla.
+  y se devuelven si el conector falla. El presupuesto limita las llamadas reales a terceros. La caché es compartida
+  entre agentes y servir desde ella no cuesta créditos: un agente sin saldo puede recibir una respuesta que otro ya
+  pagó, siempre que la policy le permita esa misma tool con esos mismos argumentos. Es una decisión de producto:
+  lo cacheado ya pasó por la bóveda y el filtro antes de guardarse.
 - **I11. Todo queda en la cadena.** Autorización, solicitud y decisión de aprobación (con aprobador), ejecución
-  (con hash del resultado) y bloqueos quedan en el mismo registro encadenado.
+  (con hash del resultado) y bloqueos quedan en el mismo registro encadenado y firmado. Al arrancar, el motor
+  verifica la cadena existente y no inicia si está rota.
 - **I12. Admin separado del agente.** `/v1/admin/*` exige siempre `X-Admin-Token`. Si no hay uno configurado,
   se genera al iniciar y se muestra solo en la consola del servidor.
 
@@ -125,7 +142,7 @@ y `approve-any-credit-line` aplica siempre, así que una línea de crédito nunc
 | `id` | sí | Único; queda en la decisión y en la cadena |
 | `action` | sí | Una tool o lista; cada una debe estar en `actions` |
 | `effect` | sí | `allow`, `require_approval` o `deny` |
-| `agents` | no | Lista de ids. En `allow` restringe a quién aplica. En `deny`/`require_approval` se ignora para no dejar escapar a un agente no listado (igual que `required_capability` en PRÆTORE) |
+| `agents` | no | Lista de ids que existen en `agents.yaml`. Solo se admite en reglas `allow`, donde restringe a quién aplica. Una regla `deny` o `require_approval` aplica siempre a todos, así que ponerle `agents` es un error de carga |
 | `params` | no | Condiciones sobre los argumentos, todas en AND |
 
 ### Operadores
@@ -144,8 +161,11 @@ Una regla calza si ninguna condición es `False` **y**:
 - `allow`: ninguna es `UNKNOWN`;
 - `deny` / `require_approval`: `UNKNOWN` cuenta como calce.
 
-La policy se valida al cargar: ids únicos, `action` declarada, `op` conocido, regex compilable y de
-largo ≤ 512. Si algo falla, el servidor no arranca.
+La policy se valida al cargar con modelos que no aceptan claves desconocidas, ni en la raíz, ni en una regla,
+ni en una condición: un typo como `agent:` o `param:` impide arrancar en vez de dejar la regla sin su restricción.
+También se revisan ids únicos, `action` declarada, `op` conocido con un `value` del tipo que espera, regex
+compilable y de largo ≤ 512, y que cada id de `agents` exista en `agents.yaml`. `agents.yaml` se valida igual:
+solo admite `id`, `name`, `token` y `budget`, sin ids ni tokens repetidos. Si algo falla, el servidor no arranca.
 
 `policy_digest = sha256(JSON canónico de la policy)`; va en cada decisión y en cada entrada de la cadena.
 
@@ -169,6 +189,7 @@ class Decision:
     rule_id: str            # regla que decidió, o "guard:<nombre>" / "default_deny"
     reason: str             # legible, en español
     action_digest: str      # sha256(canónico(agent_id, tool, args_normalizados, policy_digest))
+    args: NormalizedArgs    # lo que se evaluó; es lo único que el pipeline ejecuta y guarda (I5b)
     authorization_id: str   # entry_hash de la entrada "authorize" en la cadena
 
 class Engine:
@@ -178,8 +199,9 @@ class Engine:
 
 # engine/src/aduana/motor/journal.py
 class Journal:
-    def __init__(self, path: Path, signing_key: Path | None = None): ...
+    def __init__(self, path: Path, signing_key: Path | None = None): ...  # verifica lo existente o no arranca
     def append(self, event: str, **fields) -> str: ...      # devuelve entry_hash
+    def requested_digest(self, approval_id: str) -> str | None: ...  # lo que se pidió aprobar (I8)
     def entries(self) -> Iterator[dict]: ...
     def verify(self) -> tuple[bool, int | None]: ...        # (ok, seq donde se rompe)
 ```
@@ -217,11 +239,59 @@ JSONL append-only. Cada línea:
 | `approval_requested` | Se crea una aprobación | `approval_id` |
 | `approval_decided` | Alguien aprueba o rechaza | `approval_id`, `approver`, `decision` |
 | `executed` | El conector respondió | `result_hash`, `cost`, `cache_hit` |
+| `authorized_external` | Se permitió una acción que ejecuta el agente fuera de la Aduana (capa del hook, sección 8) | `approval_id` si hubo aprobación |
 | `blocked` | Bloqueo fuera del motor (revocado, presupuesto, injection en la respuesta, error del conector) | `layer`, `reason` |
 
-**Firma (si hay tiempo):** clave Ed25519 en `data/aduana_ed25519` (se crea al iniciar), `sig = sign(entry_hash)`
-en base64. `/v1/admin/evidence` incluye la llave pública. `aduana-verify audit.log --pubkey KEY` comprueba
-cadena y firmas sin acceso al servidor. Dependencia: `cryptography`.
+**Firma.** Llave Ed25519 en `data/aduana_ed25519` (se crea al iniciar con permisos 0600; `ADUANA_SIGNING_KEY`
+permite guardarla fuera de `data/`). `sig = sign(entry_hash)` en base64. `/v1/admin/integrity` y
+`/v1/admin/evidence` incluyen la llave pública. `aduana-verify audit.log --pubkey KEY` comprueba cadena y firmas
+sin acceso al servidor.
+
+Qué detecta cada capa:
+
+| Manipulación | Hash | Firma |
+|---|---|---|
+| Cambiar, borrar o reordenar entradas | sí | sí |
+| Empalmar entradas de otra cadena | sí | sí |
+| Reescribir la cadena entera recalculando los hashes | no | sí |
+| Cortar las últimas entradas | no | no |
+| Reescribir la cadena teniendo la llave privada | no | no |
+
+Las dos últimas filas son límites conocidos. Para cubrirlas hay que sacar algo del servidor: publicar
+periódicamente el último `entry_hash` en un lugar que el servidor no pueda reescribir, y guardar la llave
+privada fuera de la máquina (HSM o servicio de firma).
+
+Si la cadena en disco no verifica al arrancar (fue editada, viene del motor anterior o se firmó con otra llave),
+el servidor no inicia y pide mover el archivo. Seguir escribiendo sobre una cadena rota la daría por buena.
+
+### 5b. Estados de una aprobación
+
+Las únicas transiciones válidas viven en `store.TRANSITIONS` y `Store._move` es la única función que cambia
+el estado. Cada una es un `UPDATE ... WHERE estado = <origen>`, así que dos llamadas simultáneas no pueden
+tomar la misma transición.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pendiente: REQUIRE_APPROVAL
+    pendiente --> ejecutando: decide() toma la aprobación (I9)
+    pendiente --> invalidada: revocan al agente
+    ejecutando --> invalidada: la acción ya no coincide con la pedida (I8)
+    ejecutando --> rechazado: el aprobador rechaza
+    ejecutando --> aprobado: el aprobador aprueba, resultado guardado
+    invalidada --> [*]
+    rechazado --> [*]
+    aprobado --> [*]
+```
+
+`aprobado` significa que una persona aprobó; el campo `resultado` dice qué pasó al ejecutar. Si el agente está
+revocado o sin presupuesto en ese momento, `_run` bloquea y el resultado queda como bloqueado.
+
+**I13. Revocar corta todo.** `Aduana.revoke` marca al agente e invalida sus aprobaciones `pendiente` en la misma
+transacción, deja un `blocked` por cada una en la cadena y despierta a las llamadas en pausa. Además `_run`,
+la única función que llama a un conector, consulta la revocación justo antes de ejecutar.
+
+Invariante que protege este diseño: no existe una entrada `executed` en la cadena para un agente que estaba
+revocado en ese instante, y una aprobación se ejecuta a lo más una vez.
 
 ---
 
@@ -246,3 +316,38 @@ cadena y firmas sin acceso al servidor. Dependencia: `cryptography`.
 | 10:00 – 12:00 | Panel conectado al motor Python, quitar Canopy | todo verde |
 | 12:00 – 13:00 | Congelar; ensayar las jugadas del demo dos veces | |
 | 13:00 – 14:00 | Margen | |
+
+---
+
+## 8. Las dos capas de control y su alcance
+
+La Aduana controla al agente por dos vías. Usan la misma policy, el mismo motor y la misma cadena, pero **no dan la misma garantía**, y conviene no confundirlas.
+
+| | Capa 1: gateway MCP con bóveda | Capa 2: hook de Claude Code |
+|---|---|---|
+| Qué gobierna | Herramientas que el agente pide a la Aduana (`croma.*`, `payments.*`, conectores del cliente) | Herramientas propias del agente: `Bash`, `Write`, `Edit`, `WebFetch` |
+| Entrada | `/mcp` y `POST /v1/execute` | `POST /v1/authorize`, llamado por `engine/hooks/aduana_pretooluse.py` |
+| Quién ejecuta | La Aduana, con la llave de la bóveda | El agente, en su máquina |
+| Qué queda en la cadena | `executed` con el hash del resultado | `authorized_external`: se autorizó; la Aduana no ve si se ejecutó ni qué devolvió |
+| ¿Depende de que el agente coopere? | **No.** El agente no tiene las llaves: si no pasa por la Aduana, no llega a la herramienta | **Sí.** Funciona mientras el hook siga instalado y el agente no tenga otra forma de hacer lo mismo |
+
+### Acciones solo-autorizar
+
+`shell.exec {command, cwd}`, `fs.write {path}` y `web.fetch {url}` viven en el catálogo `local` (`connectors/local.py`) con `authorize_only=True`:
+
+- No se ofrecen por MCP y `/v1/execute` las rechaza con 403. `_run` lanza un error si alguien intenta ejecutarlas.
+- `/v1/authorize` recorre lo mismo que `execute` hasta la decisión: revocación, guards (tamaño, normalización, schema estricto), reglas, filtro de secretos en los argumentos, y la entrada `authorize` en la cadena.
+- `ALLOW` escribe `authorized_external`. `REQUIRE_APPROVAL` usa la cola normal de aprobaciones; al aprobar, `decide` escribe `approval_decided` y `authorized_external` y **no llama a `_run`**. Si nadie decide dentro de `ADUANA_HOOK_APPROVAL_TIMEOUT`, la solicitud pasa a `vencida` y ya no se puede aprobar: el agente recibió una negativa, y una aprobación tardía dejaría evidencia de un permiso que nadie usó.
+- **I5b también aquí.** `fs.write.path` se lleva a ruta absoluta y resuelta (`os.path.realpath`) antes de evaluar, y esa ruta resuelta es la que se evalúa, se guarda y se muestra. El hook la resuelve en la máquina del agente, que es la que conoce su directorio de trabajo y sus enlaces; el servidor repite la resolución y niega una ruta relativa en vez de adivinar contra qué directorio resolverla.
+- A `/v1/authorize` se entra con el token del agente, nunca con la credencial de servicio.
+
+### Lo que la capa 2 no garantiza
+
+1. **Se puede quitar.** Las reglas niegan que el agente escriba en `.claude/settings*.json`, `engine/hooks`, `engine/policies` y `engine/data`, por archivo y por shell. Pero un usuario con acceso a la máquina puede borrar el hook, y Claude Code admite otras fuentes de configuración. Para que el usuario no pueda quitarlo, el hook debe ir en la configuración administrada de la organización.
+2. **Las reglas de shell comparan texto.** `rm -rf` se niega; el mismo efecto escrito con variables, en base64, dentro de un script que el agente creó antes, o con otra herramienta (`find -delete`, `python -c`) no calza con el patrón. La lista de reglas frena lo evidente y deja rastro; no demuestra que algo sea imposible.
+3. **No es un sandbox.** Un comando permitido puede hacer más de lo que su texto sugiere. Si se necesita contención real, el agente debe correr en un contenedor o una VM sin acceso a los secretos, y la Aduana se suma a eso, no lo reemplaza.
+4. **Solo cubre lo que el hook traduce.** `Read`, `Grep`, `Glob` y los subagentes no se consultan por defecto. Leer un `.env` con `Read` no pasa por la Aduana; con `cat` sí.
+5. **Autorizar no es ejecutar.** `authorized_external` prueba que la Aduana dijo que sí a esa acción exacta (por su `action_digest`), no que el agente la haya ejecutado ni con qué resultado.
+6. **Si el servidor corre en otra máquina**, la resolución de rutas del servidor no ve los enlaces del agente y la protección depende de la que hace el hook.
+
+Lo que sí da: una sola policy para todo lo que hace el agente, aprobación humana para acciones locales sensibles, corte inmediato al revocar, y un registro firmado de cada intento, permitido o negado.

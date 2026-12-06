@@ -11,14 +11,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .canonical import canonical, sha256_hex
 
-EFFECTS = ("allow", "require_approval", "deny")
-OPS = ("eq", "one_of", "prefix", "gt", "gte", "lt", "lte", "matches", "exists")
 MAX_REGEX_LEN = 512
 UNKNOWN = None  # tercer valor de verdad
 
@@ -29,6 +28,93 @@ class PolicyError(ValueError):
 
 def _is_number(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+class _Strict(BaseModel):
+    """Una clave que el motor no conoce es un error de carga. Si se ignorara, un typo como `agent:` en vez de
+    `agents:` dejaría una regla allow sin restricción de agente."""
+    model_config = ConfigDict(extra="forbid")
+
+
+class _ConditionModel(_Strict):
+    field: str = Field(min_length=1)
+    op: Literal["eq", "one_of", "prefix", "gt", "gte", "lt", "lte", "matches", "exists"]
+    value: Any = None
+
+    @model_validator(mode="after")
+    def _valor_segun_operador(self) -> "_ConditionModel":
+        if self.op == "matches":
+            if not isinstance(self.value, str) or len(self.value) > MAX_REGEX_LEN:
+                raise ValueError(f"matches necesita una regex de hasta {MAX_REGEX_LEN} caracteres")
+            try:
+                re.compile(self.value)
+            except re.error as exc:
+                raise ValueError(f"regex inválida: {exc}") from exc
+        if self.op in ("gt", "gte", "lt", "lte") and not _is_number(self.value):
+            raise ValueError(f"{self.op} necesita un número")
+        if self.op == "one_of" and not isinstance(self.value, list):
+            raise ValueError("one_of necesita una lista")
+        if self.op == "prefix" and not isinstance(self.value, str):
+            raise ValueError("prefix necesita un string")
+        return self
+
+
+class _RuleModel(_Strict):
+    id: str = Field(min_length=1)
+    action: str | list[str]
+    effect: Literal["allow", "require_approval", "deny"]
+    reason: str = ""  # frase para humanos que se muestra en el panel y al agente; opcional
+    agents: list[str] | None = None
+    params: list[_ConditionModel] = []
+
+    @model_validator(mode="after")
+    def _agents_solo_en_allow(self) -> "_RuleModel":
+        if self.agents is not None and self.effect != "allow":
+            raise ValueError(f"'agents' solo se admite en reglas allow. Una regla {self.effect} aplica a todos los "
+                             "agentes; quita 'agents' para que el archivo diga lo que el motor hace")
+        if self.agents == []:
+            raise ValueError("'agents' vacío: quita la clave (aplica a todos) o lista al menos un agente")
+        if not self.action:
+            raise ValueError("falta 'action'")
+        return self
+
+    @property
+    def actions(self) -> list[str]:
+        return [self.action] if isinstance(self.action, str) else self.action
+
+
+class _PolicyModel(_Strict):
+    format_version: Literal[1]
+    policy_id: str = ""
+    version: int = 1
+    actions: list[str] = Field(min_length=1)
+    rules: list[_RuleModel] = []
+
+    @model_validator(mode="after")
+    def _coherencia(self) -> "_PolicyModel":
+        for a in self.actions:
+            if not a.isascii() or not a.isprintable() or a != a.strip() or " " in a:
+                raise ValueError(f"acción inválida {a!r}: solo ASCII imprimible, sin espacios")
+        seen: set[str] = set()
+        for r in self.rules:
+            if r.id in seen:
+                raise ValueError(f"id de regla repetido: {r.id!r}")
+            seen.add(r.id)
+            for a in r.actions:
+                if a not in self.actions:
+                    raise ValueError(f"regla {r.id}: la acción {a!r} no está declarada en 'actions'")
+        return self
+
+
+def _explain(exc: ValidationError) -> str:
+    out = []
+    for e in exc.errors():
+        where = ".".join(str(x) for x in e["loc"]) or "policy"
+        if e["type"] == "extra_forbidden":
+            out.append(f"{where}: clave desconocida. Revisa si es un error de tipeo; el motor no ignora claves")
+        else:
+            out.append(f"{where}: {e['msg']}")
+    return "; ".join(out)
 
 
 @dataclass(frozen=True)
@@ -71,6 +157,7 @@ class Rule:
     effect: str
     agents: frozenset[str] = frozenset()
     conditions: tuple[Condition, ...] = ()
+    reason: str = ""
 
     def matches(self, agent_id: str, args: dict[str, Any]) -> tuple[bool, list[str]]:
         """Devuelve (calza, condiciones desconocidas). `agents` solo restringe reglas allow."""
@@ -106,61 +193,23 @@ class Policy:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "Policy":
-        if not isinstance(raw, dict) or raw.get("format_version") != 1:
-            raise PolicyError("format_version debe ser 1")
-        actions = raw.get("actions")
-        if not isinstance(actions, list) or not actions:
-            raise PolicyError("'actions' debe declarar al menos una tool")
-        declared = frozenset(str(a) for a in actions)
-        for a in declared:
-            if not a.isascii() or not a.isprintable() or a != a.strip() or " " in a:
-                raise PolicyError(f"acción inválida {a!r}: solo ASCII imprimible, sin espacios")
-
-        rules: list[Rule] = []
-        seen: set[str] = set()
-        for i, r in enumerate(raw.get("rules") or []):
-            rid = str(r.get("id") or "").strip()
-            if not rid or rid in seen:
-                raise PolicyError(f"regla #{i}: id vacío o repetido ({rid!r})")
-            seen.add(rid)
-            effect = r.get("effect")
-            if effect not in EFFECTS:
-                raise PolicyError(f"regla {rid}: effect debe ser uno de {EFFECTS}")
-            acts = r.get("action")
-            acts = [acts] if isinstance(acts, str) else list(acts or [])
-            if not acts:
-                raise PolicyError(f"regla {rid}: falta 'action'")
-            for a in acts:
-                if a not in declared:
-                    raise PolicyError(f"regla {rid}: la acción {a!r} no está declarada en 'actions'")
-            conds = []
-            for c in r.get("params") or []:
-                op = c.get("op")
-                if op not in OPS:
-                    raise PolicyError(f"regla {rid}: operador {op!r} desconocido")
-                if not c.get("field"):
-                    raise PolicyError(f"regla {rid}: condición sin 'field'")
-                value = c.get("value")
-                rx = None
-                if op == "matches":
-                    if not isinstance(value, str) or len(value) > MAX_REGEX_LEN:
-                        raise PolicyError(f"regla {rid}: regex ausente o de más de {MAX_REGEX_LEN} caracteres")
-                    try:
-                        rx = re.compile(value)
-                    except re.error as exc:
-                        raise PolicyError(f"regla {rid}: regex inválida: {exc}") from exc
-                if op in ("gt", "gte", "lt", "lte") and not _is_number(value):
-                    raise PolicyError(f"regla {rid}: {op} necesita un número")
-                if op == "one_of" and not isinstance(value, list):
-                    raise PolicyError(f"regla {rid}: one_of necesita una lista")
-                if op == "prefix" and not isinstance(value, str):
-                    raise PolicyError(f"regla {rid}: prefix necesita un string")
-                conds.append(Condition(str(c["field"]), op, value, rx))
-            rules.append(Rule(rid, frozenset(acts), effect, frozenset(r.get("agents") or []), tuple(conds)))
-
-        p = cls(str(raw.get("policy_id", "")), int(raw.get("version", 1)), declared, tuple(rules))
+        try:
+            m = _PolicyModel.model_validate(raw)
+        except ValidationError as exc:
+            raise PolicyError(f"policy inválida: {_explain(exc)}") from exc
+        rules = tuple(
+            Rule(r.id, frozenset(r.actions), r.effect, frozenset(r.agents or ()),
+                 tuple(Condition(c.field, c.op, c.value, re.compile(c.value) if c.op == "matches" else None)
+                       for c in r.params), r.reason)
+            for r in m.rules)
+        p = cls(m.policy_id, m.version, frozenset(m.actions), rules)
         p.digest = sha256_hex(canonical(raw))
         return p
+
+    @property
+    def agent_ids(self) -> frozenset[str]:
+        """Agentes que la policy nombra: deben existir en agents.yaml."""
+        return frozenset(a for r in self.rules for a in r.agents)
 
     def rules_for(self, action: str) -> list[Rule]:
         return [r for r in self.rules if action in r.actions]

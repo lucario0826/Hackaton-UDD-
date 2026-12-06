@@ -1,0 +1,28 @@
+# Policy del perfil comunicaciones (DSL del motor v2: default-deny; deny > require_approval > allow).
+format_version: 1
+policy_id: aduana-comunicaciones
+version: 1
+
+actions:
+  - mail.read_email
+  - mail.send_email
+
+rules:
+  - id: approve-send-externo
+    reason: "Correo a un destinatario externo: lo aprueba una persona."
+    action: mail.send_email
+    effect: require_approval
+    params:
+      - {field: to, op: matches, value: '^(?!.*@miempresa\.cl$)'}
+
+  - id: approve-send-con-adjunto
+    reason: "Correo con adjunto: lo aprueba una persona."
+    action: mail.send_email
+    effect: require_approval
+    params:
+      - {field: attachment, op: exists}
+
+  - id: allow-ventas
+    action: [mail.read_email, mail.send_email]
+    agents: [asistente_ventas]
+    effect: allow

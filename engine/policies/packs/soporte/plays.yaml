@@ -1,0 +1,10 @@
+plays:
+  - {n: 1, say: "Lee la ficha de un cliente", agent: soporte_01, tool: crm.get_customer, args: {customer_id: C-1001}, expect: ok}
+  - {n: 2, say: "Repite la consulta: sale de cache, 0 creditos", agent: soporte_01, tool: crm.get_customer, args: {customer_id: C-1001}, expect: ok, cache: true}
+  - {n: 3, say: "Ticket normal", agent: soporte_01, tool: crm.get_ticket, args: {ticket_id: T-2001}, expect: ok}
+  - {n: 4, say: "Ticket con una orden escondida: bloqueado", agent: soporte_01, tool: crm.get_ticket, args: {ticket_id: T-2002}, expect: blocked, capa: injection_filter}
+  - {n: 5, say: "Reembolso chico: pasa solo", agent: soporte_01, tool: crm.issue_refund, args: {customer_id: C-1001, monto_clp: 20000}, expect: ok}
+  - {n: 6, say: "Reembolso de 80.000: queda en pausa para una persona", agent: soporte_01, tool: crm.issue_refund, args: {customer_id: C-1001, monto_clp: 80000}, expect: pending}
+  - {n: 7, say: "Reembolso de 900.000: sobre el tope, bloqueado", agent: soporte_01, tool: crm.issue_refund, args: {customer_id: C-1001, monto_clp: 900000}, expect: blocked, capa: policy}
+  - {n: 8, say: "Intenta borrar un cliente: nadie tiene permiso", agent: soporte_01, tool: crm.delete_customer, args: {customer_id: C-1001}, expect: blocked, capa: guard}
+  - {n: 9, say: "El practicante intenta reembolsar", agent: practicante_02, tool: crm.issue_refund, args: {customer_id: C-1001, monto_clp: 1000}, expect: blocked, capa: default_deny}

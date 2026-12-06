@@ -11,11 +11,11 @@ def agent(aduana, id):
 async def test_jugada1_normal_y_cache(aduana):
     a = agent(aduana, "fintech_01")
     r1 = await aduana.execute(a, "croma.cmf_sanctions_search", {"query": "banco"})
-    assert (r1.status, r1.decision, r1.costo, r1.cache_hit) == ("ok", "allow", 10, False)
+    assert (r1.status, r1.decision, r1.costo, r1.cache_hit) == ("ok", "allow", 1, False)
     r2 = await aduana.execute(a, "croma.cmf_sanctions_search", {"query": "banco"})
     assert (r2.status, r2.costo, r2.cache_hit) == ("ok", 0, True)
     b = aduana.store.budget("fintech_01")
-    assert (b["gastados"], b["ahorrados"]) == (10, 10)
+    assert (b["gastados"], b["ahorrados"]) == (1, 1)
 
 
 async def test_jugada2_prompt_injection_bloqueada(aduana):
@@ -60,8 +60,9 @@ async def test_default_deny_y_limite_de_argumento(aduana):
 
 async def test_presupuesto_agotado(aduana):
     e = agent(aduana, "externo_15")
-    assert (await aduana.execute(e, "croma.cmf_sanctions_search", {"query": "a"})).status == "ok"
-    over = await aduana.execute(e, "croma.cmf_sanctions_search", {"query": "b"})
+    for q in "abc":
+        assert (await aduana.execute(e, "croma.cmf_sanctions_search", {"query": q})).status == "ok"
+    over = await aduana.execute(e, "croma.cmf_sanctions_search", {"query": "d"})
     assert over.status == "blocked" and "BUDGET_EXCEEDED" in over.motivo
 
 

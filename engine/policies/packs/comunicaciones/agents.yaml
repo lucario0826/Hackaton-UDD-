@@ -1,0 +1,6 @@
+# Identidad, token y presupuesto. Los permisos viven en policy.yaml.
+agents:
+  - id: asistente_ventas
+    name: Asistente de Ventas
+    token: aduana_asistente_ventas
+    budget: 20

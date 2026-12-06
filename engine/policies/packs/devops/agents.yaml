@@ -1,0 +1,6 @@
+# Identidad, token y presupuesto. Los permisos viven en policy.yaml.
+agents:
+  - id: ci_agent
+    name: Agente de CI/CD
+    token: aduana_ci_agent
+    budget: 50

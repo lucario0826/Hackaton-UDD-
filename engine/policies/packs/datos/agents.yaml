@@ -1,0 +1,10 @@
+# Identidad, token y presupuesto. Los permisos viven en policy.yaml.
+agents:
+  - id: analista_ia
+    name: Agente Analista de Datos
+    token: aduana_analista_ia
+    budget: 30
+  - id: bi_junior
+    name: Agente BI Junior
+    token: aduana_bi_junior
+    budget: 5

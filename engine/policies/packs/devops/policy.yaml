@@ -1,0 +1,178 @@
+# Policy del perfil devops (DSL del motor v2: default-deny; deny > require_approval > allow).
+format_version: 1
+policy_id: aduana-devops
+version: 1
+
+actions:
+  - repo.list_pull_requests
+  - repo.get_pull_request
+  - repo.merge_pull_request
+  - cloud.terraform
+  # Capa 2 (hook): las ejecuta el agente, la Aduana solo las autoriza
+  - shell.exec
+  - fs.write
+  - web.fetch
+
+rules:
+  - id: deny-terraform-destroy
+    reason: "Destruir infraestructura está prohibido para agentes."
+    action: cloud.terraform
+    effect: deny
+    params:
+      - {field: action, op: matches, value: '(?i)destroy'}
+
+  - id: approve-merge-main
+    reason: "Todo cambio a main lo aprueba una persona."
+    action: repo.merge_pull_request
+    effect: require_approval
+    params:
+      - {field: target, op: eq, value: main}
+
+  - id: approve-terraform-apply
+    reason: "Aplicar cambios de infraestructura requiere aprobación."
+    action: cloud.terraform
+    effect: require_approval
+    params:
+      - {field: action, op: eq, value: apply}
+
+  - id: allow-ci-lectura
+    action: [repo.list_pull_requests, repo.get_pull_request, repo.merge_pull_request]
+    agents: [ci_agent]
+    effect: allow
+
+  - id: allow-ci-terraform
+    action: cloud.terraform
+    agents: [ci_agent]
+    effect: allow
+    params:
+      - {field: env, op: one_of, value: [dev, staging, prod]}
+
+  # ===== Capa 2: herramientas propias del agente (hook de Claude Code, POST /v1/authorize) =====
+  # La Aduana solo AUTORIZA estas acciones; las ejecuta el agente. Las reglas miran texto: frenan lo evidente y dejan
+  # evidencia, pero un comando se puede escribir de muchas formas. Alcance honesto en docs/MOTOR_SPEC.md, seccion 8.
+
+  # --- deny: shell ---
+  - id: deny-shell-borrado-recursivo
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '(?i)\brm\b(?=[^|;&\n]*\s(-[a-z]*r[a-z]*\b|--recursive\b))(?=[^|;&\n]*\s(-[a-z]*f[a-z]*\b|--force\b))'}
+
+  - id: deny-shell-envio-de-datos
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '\b(?i:curl|wget)\b[^|;&\n]*\s(-[a-zA-Z]*[dFT]|--data|--form|--upload-file|--post-data|--post-file|--body-data|--body-file|--json\b|(-X\s*|--request[ =]|--method[ =])(?i:POST|PUT|PATCH|DELETE))'}
+
+  - id: deny-shell-descarga-y-ejecuta
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '\b(?i:curl|wget)\b[^\n]*\|\s*(sudo\s+)?((ba|z|da|k|fi)?sh|python[0-9.]*|node|perl|ruby)\b'}
+
+  - id: deny-shell-secretos
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '(?i)(^|[^\w.])\.env(?!\.(example|sample|template)\b)\b|\.ssh\b|\bid_(rsa|ed25519|ecdsa|dsa)\b|credentials?\b|\.aws\b|\.netrc\b|aduana_ed25519'}
+
+  # El agente no puede apagar su propio control: ni el hook, ni su configuracion, ni la policy, ni la evidencia.
+  - id: deny-shell-toca-el-control
+    action: shell.exec
+    effect: deny
+    params:
+      - {field: command, op: matches, value: '(?i)\.claude\b[\s\S]*settings|settings[\s\S]*\.claude\b|engine/(hooks|policies|data)\b|aduana_pretooluse'}
+
+  # --- deny: archivos (la ruta llega absoluta y sin symlinks: ver connectors/local.py) ---
+  - id: deny-fs-secretos
+    action: fs.write
+    effect: deny
+    params:
+      - {field: path, op: matches, value: '(?i)/\.ssh(/|$)|/\.env(\.[^/]*)?$|/\.aws(/|$)|/\.netrc$'}
+
+  - id: deny-fs-toca-el-control
+    action: fs.write
+    effect: deny
+    params:
+      - {field: path, op: matches, value: '(?i)/\.claude/settings[^/]*\.json$|/engine/(hooks|policies|data)(/|$)'}
+
+  # --- require_approval: shell ---
+  - id: approve-shell-git-push
+    action: shell.exec
+    effect: require_approval
+    params:
+      - {field: command, op: matches, value: '(?i)\bgit\b[^|;&\n]*\bpush\b'}
+
+  - id: approve-shell-despliegue
+    action: shell.exec
+    effect: require_approval
+    params:
+      - {field: command, op: matches, value: '(?i)\bdeploy|\b(terraform\s+(apply|destroy)|kubectl\s+(apply|delete|rollout|scale)|helm\s+(install|upgrade|uninstall)|docker\s+push|(npm|pnpm|yarn)\s+publish|pulumi\s+up)\b'}
+
+  - id: approve-shell-instala-paquetes
+    action: shell.exec
+    effect: require_approval
+    params:
+      - {field: command, op: matches, value: '(?i)\b((npm|pnpm|yarn|bun)\s+(i|install|add|ci)|pip[0-9.]*\s+install|uv\s+(add|sync|pip\s+install)|(brew|apt|apt-get|yum|dnf|apk|pacman|gem|cargo|go)\s+(install|add|get)|npx|pipx|uvx)\b'}
+
+  # --- allow (por agente) ---
+  - id: allow-hook-shell
+    action: shell.exec
+    agents: [ci_agent]
+    effect: allow
+
+  - id: allow-hook-archivos
+    action: fs.write
+    agents: [ci_agent]
+    effect: allow
+
+  # Lista blanca de dominios para WebFetch. El prefijo termina en "/" para que "docs.claude.com.atacante.example"
+  # o "docs.claude.com@atacante.example" no calcen. Todo lo demas cae en default-deny.
+  - id: allow-hook-web-code-claude-com
+    action: web.fetch
+    agents: [ci_agent]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://code.claude.com/'}
+
+  - id: allow-hook-web-docs-claude-com
+    action: web.fetch
+    agents: [ci_agent]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://docs.claude.com/'}
+
+  - id: allow-hook-web-github-com
+    action: web.fetch
+    agents: [ci_agent]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://github.com/'}
+
+  - id: allow-hook-web-raw-githubusercontent-com
+    action: web.fetch
+    agents: [ci_agent]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://raw.githubusercontent.com/'}
+
+  - id: allow-hook-web-www-cmfchile-cl
+    action: web.fetch
+    agents: [ci_agent]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://www.cmfchile.cl/'}
+
+  - id: allow-hook-web-www-bcn-cl
+    action: web.fetch
+    agents: [ci_agent]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://www.bcn.cl/'}
+
+  - id: allow-hook-web-www-bcentral-cl
+    action: web.fetch
+    agents: [ci_agent]
+    effect: allow
+    params:
+      - {field: url, op: prefix, value: 'https://www.bcentral.cl/'}

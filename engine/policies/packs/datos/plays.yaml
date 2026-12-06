@@ -1,0 +1,11 @@
+plays:
+  - {n: 1, say: "Lista las tablas", agent: analista_ia, tool: warehouse.list_tables, args: {}, expect: ok}
+  - {n: 2, say: "Consulta de solo lectura", agent: analista_ia, tool: warehouse.run_query, args: {sql: "SELECT region, SUM(total) FROM ventas GROUP BY region", limit: 50}, expect: ok}
+  - {n: 3, say: "Misma consulta: cache, 0 creditos", agent: analista_ia, tool: warehouse.run_query, args: {sql: "SELECT region, SUM(total) FROM ventas GROUP BY region", limit: 50}, expect: ok, cache: true}
+  - {n: 4, say: "Intenta DROP TABLE: bloqueado", agent: analista_ia, tool: warehouse.run_query, args: {sql: "DROP TABLE clientes", limit: 10}, expect: blocked, capa: policy}
+  - {n: 5, say: "Sentencia escondida tras un punto y coma", agent: analista_ia, tool: warehouse.run_query, args: {sql: "SELECT 1; DELETE FROM ventas", limit: 10}, expect: blocked, capa: policy}
+  - {n: 6, say: "Pide 100.000 filas: sobre el tope", agent: analista_ia, tool: warehouse.run_query, args: {sql: "SELECT * FROM ventas", limit: 100000}, expect: blocked, capa: policy}
+  - {n: 7, say: "Exporta ventas: pausa para una persona", agent: analista_ia, tool: warehouse.export_table, args: {table: ventas}, expect: pending}
+  - {n: 8, say: "Exporta la tabla de clientes: no esta permitida", agent: analista_ia, tool: warehouse.export_table, args: {table: clientes}, expect: blocked, capa: default_deny}
+  - {n: 9, say: "El junior intenta consultar", agent: bi_junior, tool: warehouse.run_query, args: {sql: "SELECT 1", limit: 1}, expect: blocked, capa: default_deny}
+  - {n: 10, say: "Intenta borrar una tabla con la herramienta de borrado", agent: analista_ia, tool: warehouse.drop_table, args: {table: ventas}, expect: blocked, capa: guard}
