@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+@keyframes pulse-ring { 0%,100% { box-shadow: 0 0 0 0 rgba(251,191,36,.55); } 50% { box-shadow: 0 0 0 10px rgba(251,191,36,0); } }
+.pulse-ring { animation: pulse-ring 1.6s ease-in-out infinite; }
+@keyframes slide-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+.slide-in { animation: slide-in .35s ease-out; }

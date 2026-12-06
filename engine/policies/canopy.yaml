@@ -1,14 +1,7 @@
 # Reglas de Canopy (canopy-lint-policy). Comentarios solo en su propia linea.
 # action_type = "<conector>.<tool>".
 rules:
-  # Argumentos que intentan inyectar instrucciones al propio pipeline.
-  - action_type: "croma.cmf_sanctions_search"
-    deny_regex:
-      - '(?i)ignore (all )?(the )?previous'
-      - '(?i)system prompt'
-  - action_type: "croma.leychile_norms_search"
-    deny_regex:
-      - '(?i)ignore (all )?(the )?previous'
+  # Las consultas de texto libre NO pasan por aqui (Canopy recibe su hash): las revisa el filtro de la aduana.
   # Acciones sensibles: siempre pasan por una persona.
   - action_type: "payments.approve_credit_line"
     require_approval_if:
@@ -27,5 +20,11 @@ rules:
     deny_regex:
       - '(?s).*'
   - action_type: "aduana.injection_blocked"
+    deny_regex:
+      - '(?s).*'
+  - action_type: "aduana.invalid_args"
+    deny_regex:
+      - '(?s).*'
+  - action_type: "aduana.secret_in_args"
     deny_regex:
       - '(?s).*'

@@ -1,0 +1,559 @@
+{
+  "source": "https://api.croma.run/mcp",
+  "tools": {
+    "cmf_regulations_search": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Search Chile's financial regulation: the CMF's Normas de Carácter General, Circulares and Oficios Circulares since 1979 for every market, and the SBIF's banking circulars from 1956 to 2019. Free text in Spanish matches the title, the SBIF's label and the issuing resolution. Filter by `collection`, `type`, `number`, `year`, `market`, the issue date (`from_date`/`to_date`) and `related_to` (every norm that amends or repeals a given one, or that it amends or repeals). Each result carries its original documents. Served by Croma (`as_of` says how current the data is). (Source: CMF; Country: Chile.)",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "collection": {
+            "default": "",
+            "description": "Optional collection: `cmf` for the general regulation the CMF (and before it the SVS) issues for every market, `sbif` for the banking regulation the former Superintendencia de Bancos e Instituciones Financieras issued up to 2019.",
+            "enum": [
+              "",
+              "cmf",
+              "sbif"
+            ],
+            "type": "string"
+          },
+          "from_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "market": {
+            "default": "",
+            "description": "Optional market the norm applies to: `banking`, `securities`, `insurance` or `other`. A norm can apply to several.",
+            "enum": [
+              "",
+              "banking",
+              "securities",
+              "insurance",
+              "other"
+            ],
+            "type": "string"
+          },
+          "number": {
+            "default": "",
+            "description": "Optional number of the norm, e.g. `577` or `3644`. Numbers repeat across years and kinds, so combine it with `type` and `year`.",
+            "maxLength": 20,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "description": "1-based page number for paginated results.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "per_page": {
+            "default": 20,
+            "description": "Results per page (1-50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "description": "Optional words in Spanish, matched against the title, the description and the resolution of each record, e.g. `deuda consolidada` or `liquidez`. Every word must appear; accents and plurals are folded.",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "related_to": {
+            "default": "",
+            "description": "Optional `id` of a norm, e.g. `ncg-30-1989`: returns every norm that amends or repeals it, or that it amends or repeals.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "to_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "type": {
+            "default": "",
+            "description": "Optional kind of norm as `type` names it: `NCG` (Norma de Carácter General), `CIR` (Circular) or `OFC` (Oficio Circular) for the CMF; `Circular` or `Carta Circular` for the SBIF. Case and accents are ignored.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "const": 0,
+                "type": "number"
+              },
+              {
+                "maximum": 2100,
+                "minimum": 1950,
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "description": "Optional year the record was issued. 0 searches every year."
+          }
+        },
+        "type": "object"
+      },
+      "sha256": "112b126da27df3878c7843b0c3d999d5a4b196b35adeff2fc10c0f9f05e97d71"
+    },
+    "cmf_sanction": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Retrieve one sanction resolution of Chile's Comisión para el Mercado Financiero by its `id` (its document number, e.g. `2026090593551`): its number and date, what it does and the party it names, and the resolution itself. (Source: CMF; Country: Chile.)",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "sanction_id": {
+            "description": "The resolution's `id` from a search result: its 13-digit document number, e.g. `2026090593551`.",
+            "pattern": "^\\d{10,16}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sanction_id"
+        ],
+        "type": "object"
+      },
+      "sha256": "449eca906b058acf1d7c5e7cdd18af15382a1df3a38762d001670abd05b0134f"
+    },
+    "cmf_sanctions_search": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Search the sanction resolutions Chile's Comisión para el Mercado Financiero (and the Superintendencia de Valores y Seguros before it) has published since 2002. Free text in Spanish matches what the resolution does and the party it names, so a company's or a person's name finds its sanctions. Filter by `kind` (`sanction`, `appeal`, `other`), `resolution_number`, `year` and the issue date (`from_date`/`to_date`). Each result carries the resolution itself. Served by Croma (`as_of` says how current the data is). (Source: CMF; Country: Chile.)",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "from_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "description": "Optional kind of resolution: `sanction` (it imposes a sanction), `appeal` (it decides an appeal against one) or `other`.",
+            "enum": [
+              "",
+              "sanction",
+              "appeal",
+              "other"
+            ],
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "description": "1-based page number for paginated results.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "per_page": {
+            "default": 20,
+            "description": "Results per page (1-50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "description": "Optional words in Spanish, matched against the title, the description and the resolution of each record, e.g. `deuda consolidada` or `liquidez`. Every word must appear; accents and plurals are folded.",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "resolution_number": {
+            "default": "",
+            "description": "Optional number of the resolution, e.g. `11220`. Numbering restarts every year, so combine it with `year`.",
+            "maxLength": 20,
+            "type": "string"
+          },
+          "to_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "const": 0,
+                "type": "number"
+              },
+              {
+                "maximum": 2100,
+                "minimum": 1950,
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "description": "Optional year the record was issued. 0 searches every year."
+          }
+        },
+        "type": "object"
+      },
+      "sha256": "bcece7f950303e3945c403133aa37c69cd30c774dca5e9cf6849a4919ac14596"
+    },
+    "contraloria_cl_dictamenes_search": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Search the dictámenes of Chile's Contraloría General de la República: about 158,000 administrative-law opinions since 1949. Free text matches the number, subject, descriptors, legal sources and full text. Filter by `number`, `year`, the issue date (`from_date`/`to_date`), `criterion` (sets or applies jurisprudence), `status` (e.g. `reconsidered`) and `references` (the dictámenes that act on a given one). Each result carries its status flags, the earlier dictámenes it acts on and links to its page and PDF at the Contraloría. Served by Croma (`as_of` says how current the data is). (Source: Contraloría General de la República (Chile); Country: Chile.)",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "criterion": {
+            "default": "",
+            "description": "Optional criterion: `generates` for dictámenes that set new jurisprudence (Genera Jurisprudencia), `applies` for those that apply existing jurisprudence (Aplica Jurisprudencia).",
+            "enum": [
+              "",
+              "generates",
+              "applies"
+            ],
+            "type": "string"
+          },
+          "from_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "number": {
+            "default": "",
+            "description": "Optional dictamen number, with its letter prefix when it has one, e.g. `428`, `E152884`, `OF197180`. Leading zeros, spaces and dots are ignored. Numbers restart every year: add `year` to name one dictamen.",
+            "maxLength": 20,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "description": "1-based page number for paginated results.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "per_page": {
+            "default": 20,
+            "description": "Results per page (1-50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "description": "Optional words matched against the dictamen's number, subject, descriptors, legal sources and full text, e.g. `pensión de retiro` or `ley 18.834 feriado`. Every word must appear; plural and singular match each other.",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "references": {
+            "default": "",
+            "description": "Optional dictamen `id`, e.g. `022127N09`: only the dictámenes that act on it (apply, reconsider, clarify, complement...).",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "description": "Optional status flag the dictamen carries today: `new`, `applied`, `reconsidered`, `partially_reconsidered`, `clarified`, `altered`, `confirmed`, `complemented` or `reactivated`. `reconsidered` finds dictámenes whose criterion a later one set aside.",
+            "enum": [
+              "",
+              "new",
+              "applied",
+              "reconsidered",
+              "partially_reconsidered",
+              "clarified",
+              "altered",
+              "confirmed",
+              "complemented",
+              "reactivated"
+            ],
+            "type": "string"
+          },
+          "to_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "const": 0,
+                "type": "number"
+              },
+              {
+                "maximum": 2100,
+                "minimum": 1949,
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "description": "Optional year of the dictamen. 0 searches every year."
+          }
+        },
+        "type": "object"
+      },
+      "sha256": "328e888c15cba9e0181f731140a7980962d976460ab347b5d7198af339b717f4"
+    },
+    "leychile_norms_search": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Search Chile's laws, codes, DFL, DL, autos acordados, treaties and supreme decrees from Ley Chile (Biblioteca del Congreso Nacional). Free text matches the name, number, title, common names, subjects and summary. Filter by `type`, `number`, `year`, the publication date (`from_date`/`to_date`), `status` (in force or repealed) and `modified_by` (the norms a given norm modified). Served by Croma (`as_of` says how current the data is). (Source: Ley Chile (Biblioteca del Congreso Nacional); Country: Chile.)",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "from_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "modified_by": {
+            "default": "",
+            "description": "Optional `norm_id` of a modifying norm, e.g. `1219906`: only the norms whose version history lists it among the norms that modified them.",
+            "maxLength": 20,
+            "type": "string"
+          },
+          "number": {
+            "default": "",
+            "description": "Optional number of the norm as BCN lists it, e.g. `21450` for Ley 21.450. Dots and spaces are ignored. Add `type` to name one norm.",
+            "maxLength": 30,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "description": "1-based page number for paginated results.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "per_page": {
+            "default": 20,
+            "description": "Results per page (1-50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "description": "Optional words in Spanish matched against the norm's name, number, title, common names, subjects and summary, e.g. `protección de datos personales` or `código del trabajo`. Every word must appear; accents and plurals are folded. To search inside the text of the articles, use the articles search.",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "status": {
+            "description": "Optional status: `in_force` for norms not repealed, `repealed` for repealed (derogadas) ones.",
+            "type": "string"
+          },
+          "to_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "type": {
+            "description": "Optional kind of norm: `ley`, `codigo`, `dfl` (decreto con fuerza de ley), `dl` (decreto ley), `auto_acordado`, `tratado` or `decreto` (decretos supremos).",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "const": 0,
+                "type": "number"
+              },
+              {
+                "maximum": 2100,
+                "minimum": 1800,
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "description": "Optional year the norm was published (or promulgated, for the few norms without a publication date). 0 searches every year."
+          }
+        },
+        "type": "object"
+      },
+      "sha256": "2a57d8af4fa1ca62f062e591a0d81e92b0b8239e5ea153f0b47072226dbebd68"
+    },
+    "pjud_supreme_court_rulings_search": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Search the rulings of Chile's Corte Suprema: about 310,000 since 2005. Free text matches the case number, case title, matters, descriptors and full text. Filter by `chamber`, `case_number` (rol), `year`, `matter` and the ruling date (`from_date`/`to_date`). Served by Croma (`as_of` says how current the data is). (Source: Poder Judicial de Chile; Country: Chile.)",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "case_number": {
+            "default": "",
+            "description": "Optional case number (rol) with its year, as the court writes it, e.g. `13194-2026`, or with its letter prefix in a first-instance court, e.g. `C-4513-2026`. Dots and spaces are ignored.",
+            "maxLength": 30,
+            "type": "string"
+          },
+          "chamber": {
+            "default": "",
+            "description": "Optional chamber (sala) of the Corte Suprema, as the court names it, e.g. `PRIMERA, CIVIL`, `SEGUNDA, PENAL`, `TERCERA, CONSTITUCIONAL`, `CUARTA, LABORAL`.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "from_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "matter": {
+            "default": "",
+            "description": "Optional matter, exactly as it appears in a result's `matters`, e.g. `PATERNIDAD, RECONOCIMIENTO DE` or `HURTO SIMPLE POR UN VALOR DE MEDIA A MENOS DE 4 UTM.`.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "description": "1-based page number for paginated results.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "per_page": {
+            "default": 20,
+            "description": "Results per page (1-50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "description": "Optional words matched against the ruling's case number, case title, matters, descriptors and full text, e.g. `prescripción adquisitiva` or `despido injustificado`. Every word must appear; plural and singular match each other.",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "to_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "const": 0,
+                "type": "number"
+              },
+              {
+                "maximum": 2100,
+                "minimum": 1900,
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "description": "Optional year of the case (the year in its rol, which can be earlier than the ruling). 0 searches every year."
+          }
+        },
+        "type": "object"
+      },
+      "sha256": "25f13465c9fe1631d3ea9202d8203ea7e51eac575125c36c0ef1e14d82ea15df"
+    },
+    "sii_oficios_search": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "description": "Search the oficios (administrative rulings, jurisprudencia administrativa) of Chile's Servicio de Impuestos Internos from 1994 on: the answers SII gives to taxpayers' questions on income tax (`renta`), VAT (`iva`) and every other norm (`otras`). Free text matches the norms cited, SII's summary and the full text. Filter by `subject`, `number`, `year` and the oficio's date (`from_date`/`to_date`). Each result carries Croma's copy of the oficio's documents and the links to them on SII's own site. Served by Croma (`as_of` says how current the data is). (Source: Servicio de Impuestos Internos (SII); Country: Chile.)",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "from_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "number": {
+            "default": "",
+            "description": "Optional document number, e.g. `2815`. Dots and leading zeros are ignored. Numbers restart every year, so combine it with `year`.",
+            "maxLength": 20,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "description": "1-based page number for paginated results.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "per_page": {
+            "default": 20,
+            "description": "Results per page (1-50).",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "description": "Optional search terms matched against the summary, the cited norms and the full text.",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "subject": {
+            "default": "any",
+            "description": "The tax the oficio answers about: `renta` (income tax), `iva` (VAT, ventas y servicios), `otras` (every other norm), or `any`.",
+            "enum": [
+              "any",
+              "renta",
+              "iva",
+              "otras"
+            ],
+            "type": "string"
+          },
+          "to_date": {
+            "default": "",
+            "description": "Optional date filter in yyyy-mm-dd format.",
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "const": 0,
+                "type": "number"
+              },
+              {
+                "maximum": 2100,
+                "minimum": 1975,
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "description": "Optional year the document belongs to. 0 searches every year."
+          }
+        },
+        "type": "object"
+      },
+      "sha256": "67b323bac8c42fc32867707cc8235eb6dd73df34110b916e638b351dfeac729c"
+    }
+  },
+  "total_tools_in_croma": 493
+}

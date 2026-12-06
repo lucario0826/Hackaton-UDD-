@@ -11,7 +11,9 @@ class ToolSpec:
     schema: dict[str, Any] = field(default_factory=lambda: {"type": "object", "properties": {}})
     cost: int = 0  # creditos por llamada real
     ttl: int = 0  # segundos de cache (0 = no cachea)
-    untrusted: bool = False  # la salida pasa por el filtro anti-injection
+    untrusted: bool = False  # bloquea si la salida contiene prompt injection
+    free_text: tuple[str, ...] = ()  # args de texto libre: Canopy recibe su hash, no el texto
+    max_output: int = 20000  # caracteres maximos devueltos al agente
 
     @property
     def connector(self) -> str:

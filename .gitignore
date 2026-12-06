@@ -17,3 +17,7 @@ engine/data/
 engine/data_demo/
 __pycache__/
 .pytest_cache/
+
+# Panel
+engine/panel/dist/
+engine/panel/node_modules/
